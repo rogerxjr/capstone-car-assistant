@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理后台 · 选车助手</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/admin-ui.mjs"></script>
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">选</span><span>管理后台</span></div>
+    <nav class="header-actions" aria-label="后台页面操作">
+      <a class="button-link secondary" href="/">返回选车助手</a>
+      <button id="signout" class="secondary" type="button" hidden>退出</button>
+    </nav>
+  </div></header>
+  <main class="admin-main">
+    <section id="gate" class="panel login-panel" hidden>
+      <h1>管理员登录</h1>
+      <form id="login">
+        <label for="password">管理员密码</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password">
+        <button class="send" type="submit">进入后台</button>
+      </form>
+      <p class="sub">本地运行时，启动终端会显示自动生成的密码。</p>
+    </section>
+    <p id="status" role="status"></p>
+    <div id="dashboard" class="audit-layout" hidden>
+      <aside class="panel audit-sidebar">
+        <div class="audit-heading"><h2>最近 7 天的会话</h2><button id="reload" type="button" class="secondary">刷新</button></div>
+        <div id="sessions" class="audit-sessions"></div>
+      </aside>
+      <section class="panel audit-detail" aria-labelledby="detail-title">
+        <div class="audit-heading"><h2 id="detail-title">聊天记录</h2><span class="sub" id="meta"></span></div>
+        <div id="turns" class="audit-turns"><p class="sub">选择一段对话查看记录。</p></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

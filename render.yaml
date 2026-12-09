@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: capstone-car-assistant
+    runtime: node
+    plan: free
+    branch: main
+    rootDir: capstone-mvp
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.18.0"
+      - key: CAPSTONE_HOST
+        value: 0.0.0.0
+      - key: CAPSTONE_DEFAULT_LOCALE
+        value: en
+      - key: CAPSTONE_ADMIN_PASSWORD
+        generateValue: true

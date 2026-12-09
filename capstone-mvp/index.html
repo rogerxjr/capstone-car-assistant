@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>选车助手</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/ui.mjs"></script>
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <div class="brand"><span class="brand-mark" aria-hidden="true" data-copy="mark">选</span><span data-copy="brand">选车助手</span></div>
+    <nav class="header-actions" aria-label="页面操作" data-aria="actions">
+      <button id="language" type="button" class="secondary" lang="en">English</button>
+      <button id="reset" type="button" class="secondary" data-copy="reset">新对话</button>
+      <a class="button-link secondary" href="/admin" data-copy="admin">管理后台</a>
+    </nav>
+  </div></header>
+  <main class="workspace">
+    <section class="panel chat" aria-label="购车对话" data-aria="chat">
+      <div class="conversation" id="conversation" role="log" aria-label="聊天消息" data-aria="messages">
+        <div class="welcome" id="welcome">
+          <h1 data-copy="welcome">想找一辆什么样的车？</h1>
+          <p data-copy="welcomeBody">告诉我你的预算和用车需求，或者直接问某款车。</p>
+          <div class="suggestions">
+            <button type="button" data-copy="example1">十万以内的五座 SUV</button>
+            <button type="button" data-copy="example2">查看岚星 E5</button>
+            <button type="button" data-copy="example3">查 Honda City</button>
+          </div>
+        </div>
+      </div>
+      <form id="composer">
+        <div class="input-wrap">
+          <label class="sr-only" for="message" data-copy="input">输入消息</label>
+          <textarea id="message" rows="2" maxlength="600" placeholder="例如：预算改成九万，其他条件照旧"></textarea>
+          <button class="send" type="submit" data-copy="send">发送</button>
+        </div>
+        <p class="catalogue" id="catalogue"></p>
+        <p class="catalogue" data-copy="privacy">对话最多保留 7 天，用于演示和评估。</p>
+      </form>
+    </section>
+    <aside class="panel profile" aria-labelledby="profile-title">
+      <h2 id="profile-title" data-copy="profile">我的购车条件</h2>
+      <div id="change" class="update" role="status" hidden></div>
+      <dl id="conditions"></dl>
+      <p class="profile-help" data-copy="profileHint">想调整时，直接在对话里告诉我。</p>
+    </aside>
+  </main>
+</body>
+</html>
