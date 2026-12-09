@@ -10,7 +10,7 @@ node capstone-mvp/server.mjs
 
 打开 [http://127.0.0.1:8777](http://127.0.0.1:8777)。若旧窗口仍运行上一版，先在旧窗口按 Ctrl+C 停止。项目初次复制到另一台电脑时，在 `capstone-mvp` 内运行 `npm ci` 安装锁定的 LangGraph 依赖。
 
-首页右上角的「English / 中文」切换界面和此后生成的答复，既有文本保留原文。本地默认中文，Render 默认英文。管理后台继续使用中文。参见 [项目结构图](ARCHITECTURE.md)。
+首页和管理后台的「English / 中文」使用同一个浏览器语言设置。本地默认中文，Render 默认英文。切换界面会保留对话原文和模型原始输出。新回复和模型判断依据使用该轮所选语言。参见 [项目结构图](ARCHITECTURE.md)。
 
 ## 顾客操作
 
@@ -26,7 +26,7 @@ node capstone-mvp/server.mjs
 
 迁移时复制 `.runtime/llama/` 和 `.runtime/qwen2.5-1.5b-instruct-q4_k_m.gguf` 到相同位置，或将 `CAPSTONE_LOCAL_MODEL_URL` 指向本机兼容 Chat Completions 的 Qwen 端点。演示机模型端口默认 8781，可通过 `CAPSTONE_MODEL_PORT` 调整。
 
-备选云端为 [OpenRouter Free](https://openrouter.ai/pricing)。在终端配置免费账户的 `OPENROUTER_API_KEY` 后启动，默认使用 `openrouter/free`，也可以通过 `CAPSTONE_OPENROUTER_MODEL` 指定带 `:free` 后缀的固定模型。免费路由按服务供给选择模型，正式对比实验应固定具体模型 ID。云端模式会将当前请求和最近对话发送给 OpenRouter。使用 `CAPSTONE_OFFLINE=1` 可显式仅运行本地规则。
+云端千问可使用 [Groq Free](https://console.groq.com/docs/rate-limits) 的 [Qwen 3.8 27B](https://console.groq.com/docs/model/qwen/qwen3.8-27b)。在 Render 服务的 Environment 添加 `GROQ_API_KEY`，程序会调用 `qwen/qwen3.8-27b`。使用 Groq Free 账户的密钥。也可使用 [OpenRouter Free](https://openrouter.ai/pricing)，配置 `OPENROUTER_API_KEY` 后默认使用 `openrouter/free`，它会按供给选择模型。通过 `CAPSTONE_OPENROUTER_MODEL` 可指定当前可用、带 `:free` 后缀的固定模型。云端模式会将当前请求和少量对话上下文发送给选定服务商。使用 `CAPSTONE_OFFLINE=1` 可只运行中英文规则。
 
 ## 车辆数据
 
@@ -39,6 +39,8 @@ node capstone-mvp/server.mjs
 右上角点「管理后台」，输入启动终端显示的本次密码。本地每次启动自动生成密码。如需固定密码，可以配置 `CAPSTONE_ADMIN_PASSWORD`。登录后可看最近 7 天各段对话、模型提供的简短判断依据与实际输出、系统匹配到的原话、执行过的 SQL 和绑定参数。直接查车型、问优惠等由系统处理的轮次会标明执行路径。
 
 新消息写入 `.runtime/chat-history.sqlite`，本机重启后仍可查看。原先存于进程内存的会话无法追溯。登录 cookie 有效期为两小时。后台也保留了原来的 `CAPSTONE_ADMIN_TOKEN` Bearer API 供测试或程序调用。
+
+每轮日志记录服务端总处理、意图识别、模型 HTTP 调用和每条 SQLite 查询耗时。模型耗时含在意图识别时间内，SQL 合计是本轮各条查询之和。计时到答复生成，浏览器往返和 Render 唤醒等待需要另外测量。未发模型请求的轮次会显示「未发起调用」，计时功能上线前的旧日志没有耗时。
 
 ## 优惠追问
 
@@ -58,9 +60,10 @@ node capstone-mvp/server.mjs
 | `CAPSTONE_HOST` | `0.0.0.0` |
 | `CAPSTONE_DEFAULT_LOCALE` | `en` |
 | `CAPSTONE_ADMIN_PASSWORD` | Blueprint 自动生成，到服务的 Environment 页面查看 |
-| `OPENROUTER_API_KEY` | 可在服务的 Environment 中加入免费 API Key，启用云端模型 |
+| `GROQ_API_KEY` | 可在服务的 Environment 中加入 Groq Free 密钥，启用固定的云端千问 |
+| `OPENROUTER_API_KEY` | 可选的云端模型接入方式 |
 
-Blueprint 完成后 Render 会提供 HTTPS 链接，老师可直接打开顾客页，管理后台单独验证密码。在没有模型密钥时，云端也能按常用中英文规则演示。启用模型后使用 `openrouter/free` 或明确指定 `:free` 模型。公开测试使用合成场景。
+Blueprint 完成后 Render 会提供 HTTPS 链接，老师可直接打开顾客页，管理后台单独验证密码。在没有模型密钥时，云端也能按常用中英文规则演示。公开测试使用合成场景。
 
 Render 免费实例空闲后会休眠，唤醒时有等待。免费磁盘在重启、重新部署或休眠后可能丢失聊天日志。发布后若需要长期收集测试记录，可为日志层接 PostgreSQL。车库由随代码提供的种子数据重建。[Render 免费服务](https://render.com/docs/free) · [Render Web Services](https://render.com/docs/web-services) · [OpenRouter 免费额度](https://openrouter.ai/pricing)
 

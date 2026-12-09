@@ -1,4 +1,4 @@
-import { copy, localeOf, term, vehicleTitle } from './locale.mjs';
+import { copy, localeOf, localeStorageKey, term, vehicleTitle } from './locale.mjs';
 
 const get = id => document.getElementById(id);
 const money = amount => 'RM '+amount.toLocaleString('en-MY');
@@ -9,7 +9,7 @@ const sendButton = get('composer').querySelector('button[type=submit]');
 let sessionId = crypto.randomUUID();
 let busy = false;
 let savedLocale;
-try { savedLocale = localStorage.getItem('capstone-locale'); } catch {}
+try { savedLocale = localStorage.getItem(localeStorageKey); } catch {}
 let locale = localeOf(savedLocale);
 let counts;
 let records = [];
@@ -163,8 +163,13 @@ async function send(text,vehicleId) {
     if(!textarea.value) textarea.value=value;
   } finally {
     busy=false;
+    if (savedLocale && savedLocale!==locale) {
+      locale=localeOf(savedLocale);
+      renderLocale();
+    } else {
+      conversation.scrollTop+=customer.getBoundingClientRect().top-conversation.getBoundingClientRect().top-16;
+    }
     refresh();
-    conversation.scrollTop+=customer.getBoundingClientRect().top-conversation.getBoundingClientRect().top-16;
   }
 }
 get('composer').addEventListener('submit',event=>{
@@ -211,8 +216,16 @@ function renderLocale() {
 get('language').addEventListener('click',()=>{
   locale=locale==='en'?'zh':'en';
   savedLocale=locale;
-  try { localStorage.setItem('capstone-locale',locale); } catch {}
+  try { localStorage.setItem(localeStorageKey,locale); } catch {}
   renderLocale();
+});
+window.addEventListener('storage',event=>{
+  if(event.key!==localeStorageKey || !event.newValue) return;
+  savedLocale=localeOf(event.newValue);
+  if (!busy) {
+    locale=savedLocale;
+    renderLocale();
+  }
 });
 get('reset').addEventListener('click',()=>{
   sessionId=crypto.randomUUID();

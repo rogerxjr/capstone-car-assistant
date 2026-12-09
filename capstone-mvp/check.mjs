@@ -90,6 +90,7 @@ try {
   assert(first.cars.every(car=>car.price_rm<=100000 && car.seats===5 && car.body==='SUV'));
   assert.equal(first.query,undefined);
   assert.equal(first.mode,undefined);
+  assert.equal(first.timing,undefined);
   const more=await user('查看更多');
   assert.equal(more.total,first.total);
   assert(more.cars.every(car=>first.cars.every(previous=>previous.id!==car.id)));
@@ -137,6 +138,10 @@ try {
   const audit = await (await fetch(endpoint,{headers:{Authorization:'Bearer test-admin-only'}})).json();
   assert.match(audit[0].query.sql,/SELECT/);
   assert.deepEqual(audit[0].query.params,[100000,5,'SUV']);
+  assert.equal(audit[0].timing.modelMs,null);
+  assert(audit[0].timing.totalMs>=audit[0].timing.intentMs);
+  assert(audit[0].timing.totalMs>=audit[0].timing.sqlMs);
+  assert.equal(audit[0].timing.sqlMs,audit[0].queries[0].durationMs);
   assert.equal(audit[5].interest.vehicle,'HONDA CITY');
   assert.match(audit[5].queries[0].sql,/model_reference/);
   assert.equal((await fetch(base+'/api/admin/logout',{ ...authenticated,method:'POST' })).status,200);

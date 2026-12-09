@@ -150,8 +150,10 @@ function processTurn(session, text, intent, mode, lab, analysis, locale) {
     reply += say('可以考虑'+pending.map(option=>'方案 '+option.id+'（'+option.label+'）').join('，或')+'。这些方案还没应用。',
       ' You could try '+pending.map(option=>'option '+option.id+' ('+option.labelEn+')').join(' or ')+'. These options have not been applied.');
   }
-  const queries = query ? [{label:scope, sql:query.sql, params:query.params, total:query.total}] : [];
-  for (const check of checks) queries.push({label:'候选方案 '+check.id,sql:check.query.sql,params:check.query.params,total:check.query.total});
+  const queries = query ? [{label:scope, sql:query.sql, params:query.params, total:query.total, durationMs:query.durationMs}] : [];
+  for (const { id, query:{ sql,params,total,durationMs } } of checks) {
+    queries.push({label:'候选方案 '+id,sql,params,total,durationMs});
+  }
   const trace = { text, kind, evidence: intent.evidence, before, state, changed: changed(before, state), queried,
     scope, query, queries, reply, locale, links, interest, pending, offers, mode, analysis, usage: intent.usage };
   Object.assign(session, { state, pending, changes, lastPreview: kind === 'preview' ? trace : null,
@@ -190,72 +192,90 @@ function localReady() {
   return readiness;
 }
 
+async function understandTurn({ text, session, target, lab, locale }) {
+  const say = (zh,en)=>locale==='en'?en:zh;
+  const candidates = mentionedVehicles(text,lab);
+  if (!lab && !target && /^(看看?更多|查看更多|下一批|还有别的(?:吗)?|还有哪些|(?:show (?:me )?|see )?more(?: vehicles| cars)?|next page)[？?。.!！]*$/i.test(text)) {
+    const previous = session.lastSearch;
+    if (!previous?.more) {
+      const reply=previous?say('这批符合条件的车辆已经看完了。','You’ve seen all the matches for this search.')
+        :say('请先告诉我想按什么条件找车。','Tell me your requirements first so I can look for cars.');
+      return { intent:{ ...validateIntent({kind:'keep'},text), question:reply }, engine:'结果分页' };
+    }
+    return { intent:{ ...validateIntent({kind:previous.scope==='假设查询'?'preview':'query'},text), more:true }, engine:'结果分页' };
+  }
+  if (/^(你好|您好|哈喽|hi|hello)[！!。\s]*$/i.test(text)) {
+    return { intent:validateIntent({kind:'keep',question:say('你好！告诉我你的预算和想要的车，或者发一个车型名称，我帮你查。',
+      'Hi! Tell me what kind of car you want and your budget, or send me a model name.')},text), engine:'问候' };
+  }
+  const ordinal = text.match(/第\s*([一二三四五六七八1-8])\s*(辆|款)/)?.[1];
+  const position = ordinal ? ('一二三四五六七八'.indexOf(ordinal)+1 || Number(ordinal)) : null;
+  const previous = position ? session.lastResults[position-1]?.id :
+    /这辆|这款|这台|这张|这部|这个|那辆|那款|那台|它的|\b(?:this|that) (?:one|car|vehicle|model)\b/i.test(text)
+      ? session.lastDetails ?? (session.lastResults.length===1 ? session.lastResults[0].id : null) : null;
+  const deal = text.match(/优惠|折扣|折让|打折|便宜一点|便宜点|促销|返现|折多少钱|rebate|discount|promotion/i);
+  if (!lab && deal) {
+    const match = target || (candidates.length===1 ? candidates[0].id : previous);
+    const evidence = [{text:deal[0],label:'询问优惠'}];
+    const positive = text.match(/不错|挺喜欢|有兴趣|满意|看上/);
+    if (positive) evidence.unshift({text:positive[0],label:'表达兴趣'});
+    return { intent:validateIntent({kind:'promotion',target:match,evidence},text),engine:'优惠咨询识别',
+      analysis:{routeNote:match?'识别到优惠询问，按对话中的车型查询参考资料。':'识别到优惠询问，当前不能唯一确定车型。'} };
+  }
+  const changesConditions = /如果|预算.*改|换成|只看|正式.*改|取消.*假设|\bwhat if\b|change.*budget|switch to|only show/i.test(text);
+  const contextualDetails = candidates.length===1 && !changesConditions;
+  const relativeDetails = previous && !changesConditions &&
+    /看下|看看|看一看|详情|信息|报价|价格|多少|配置|介绍|里程|续航|颜色|车况|什么|\b(?:show|details?|mileage|prices?|range|color|specs?)\b/i.test(text);
+  if (target || contextualDetails || relativeDetails) {
+    const match = target || (contextualDetails ? candidates[0].id : previous);
+    return { intent:validateIntent({kind:'lookup',target:match,gap:/超出|比.*贵|over (?:my|the) budget/i.test(text)},text), engine:'车型目录匹配' };
+  }
+  if (/详情|信息|价格|多少钱|续航|配置/.test(text) && /这款|这辆|那款|那辆/.test(text)) {
+    return { intent:validateIntent({kind:'clarify',question:'你想看哪款车？可以点车辆卡，或发我车型名称。'},text), engine:'车型指代检查' };
+  }
+  const context = { state:session.state, pending:session.pending, history:session.history, candidates,locale };
+  const fallback = () => validateIntent(offlineIntent(text,context),text);
+  if (lab || !model) return { intent:fallback(),engine:'本地规则' };
+  let analysis = { provider:model.name };
+  let modelMs = null;
+  try {
+    await localReady();
+    const started = performance.now();
+    let response;
+    try {
+      response = await modelIntent(text,context,model);
+    } finally {
+      modelMs = performance.now()-started;
+    }
+    analysis = { provider:response.resolvedModel || model.name, output:response.output.slice(0,12000) };
+    const raw = { ...JSON.parse(response.output), usage:response.usage };
+    if (typeof raw.basis==='string') analysis.basis=raw.basis.slice(0,300);
+    const rule = fallback();
+    const validated = validateIntent(raw,text);
+    analysis.evidenceSource = validated.evidence.length ? '模型给出的原话片段' : '系统提取的原话片段';
+    if (!validated.evidence.length) validated.evidence=rule.evidence;
+    return { intent:guardModelIntent(validated,rule,text,candidates),engine:analysis.provider,analysis,modelMs };
+  } catch (error) {
+    const note = error.message.includes('HTTP') ? error.message : '模型超时、不可达或返回格式无效';
+    return { intent:fallback(),engine:'本地规则',analysis:{...analysis,routeNote:note+'，已切换到规则。'},modelMs };
+  }
+}
+
 const workflow = new StateGraph(Annotation.Root({
   text:Annotation(), session:Annotation(), target:Annotation(), lab:Annotation(), locale:Annotation(),
-  intent:Annotation(), engine:Annotation(), analysis:Annotation(), trace:Annotation(),
+  intent:Annotation(), engine:Annotation(), analysis:Annotation(), trace:Annotation(), intentMs:Annotation(), modelMs:Annotation(),
 }))
-  .addNode('understand',async ({ text, session, target, lab, locale })=>{
-    const say = (zh,en)=>locale==='en'?en:zh;
-    const candidates = mentionedVehicles(text,lab);
-    if (!lab && !target && /^(看看?更多|查看更多|下一批|还有别的(?:吗)?|还有哪些|(?:show (?:me )?|see )?more(?: vehicles| cars)?|next page)[？?。.!！]*$/i.test(text)) {
-      const previous = session.lastSearch;
-      if (!previous?.more) {
-        const reply=previous?say('这批符合条件的车辆已经看完了。','You’ve seen all the matches for this search.')
-          :say('请先告诉我想按什么条件找车。','Tell me your requirements first so I can look for cars.');
-        return { intent:{ ...validateIntent({kind:'keep'},text), question:reply }, engine:'结果分页' };
-      }
-      return { intent:{ ...validateIntent({kind:previous.scope==='假设查询'?'preview':'query'},text), more:true }, engine:'结果分页' };
-    }
-    if (/^(你好|您好|哈喽|hi|hello)[！!。\s]*$/i.test(text)) {
-      return { intent:validateIntent({kind:'keep',question:say('你好！告诉我你的预算和想要的车，或者发一个车型名称，我帮你查。',
-        'Hi! Tell me what kind of car you want and your budget, or send me a model name.')},text), engine:'问候' };
-    }
-    const ordinal = text.match(/第\s*([一二三四五六七八1-8])\s*(辆|款)/)?.[1];
-    const position = ordinal ? ('一二三四五六七八'.indexOf(ordinal)+1 || Number(ordinal)) : null;
-    const previous = position ? session.lastResults[position-1]?.id :
-      /这辆|这款|这台|这张|这部|这个|那辆|那款|那台|它的|\b(?:this|that) (?:one|car|vehicle|model)\b/i.test(text)
-        ? session.lastDetails ?? (session.lastResults.length===1 ? session.lastResults[0].id : null) : null;
-    const deal = text.match(/优惠|折扣|折让|打折|便宜一点|便宜点|促销|返现|折多少钱|rebate|discount|promotion/i);
-    if (!lab && deal) {
-      const match = target || (candidates.length===1 ? candidates[0].id : previous);
-      const evidence = [{text:deal[0],label:'询问优惠'}];
-      const positive = text.match(/不错|挺喜欢|有兴趣|满意|看上/);
-      if (positive) evidence.unshift({text:positive[0],label:'表达兴趣'});
-      return { intent:validateIntent({kind:'promotion',target:match,evidence},text),engine:'优惠咨询识别',
-        analysis:{routeNote:match?'识别到优惠询问，按对话中的车型查询参考资料。':'识别到优惠询问，当前不能唯一确定车型。'} };
-    }
-    const changesConditions = /如果|预算.*改|换成|只看|正式.*改|取消.*假设|\bwhat if\b|change.*budget|switch to|only show/i.test(text);
-    const contextualDetails = candidates.length===1 && !changesConditions;
-    const relativeDetails = previous && !changesConditions &&
-      /看下|看看|看一看|详情|信息|报价|价格|多少|配置|介绍|里程|续航|颜色|车况|什么|\b(?:show|details?|mileage|prices?|range|color|specs?)\b/i.test(text);
-    if (target || contextualDetails || relativeDetails) {
-      const match = target || (contextualDetails ? candidates[0].id : previous);
-      return { intent:validateIntent({kind:'lookup',target:match,gap:/超出|比.*贵|over (?:my|the) budget/i.test(text)},text), engine:'车型目录匹配' };
-    }
-    if (/详情|信息|价格|多少钱|续航|配置/.test(text) && /这款|这辆|那款|那辆/.test(text)) {
-      return { intent:validateIntent({kind:'clarify',question:'你想看哪款车？可以点车辆卡，或发我车型名称。'},text), engine:'车型指代检查' };
-    }
-    const context = { state:session.state, pending:session.pending, history:session.history, candidates,locale };
-    const fallback = () => validateIntent(offlineIntent(text,context),text);
-    if (lab || !model) return { intent:fallback(),engine:'本地规则' };
-    let analysis = { provider:model.name };
-    try {
-      await localReady();
-      const response = await modelIntent(text,context,model);
-      analysis = { provider:response.resolvedModel || model.name, output:response.output.slice(0,12000) };
-      const raw = { ...JSON.parse(response.output), usage:response.usage };
-      if (typeof raw.basis==='string') analysis.basis=raw.basis.slice(0,300);
-      const rule = fallback();
-      const validated = validateIntent(raw,text);
-      analysis.evidenceSource = validated.evidence.length ? '模型给出的原话片段' : '系统提取的原话片段';
-      if (!validated.evidence.length) validated.evidence=rule.evidence;
-      return { intent:guardModelIntent(validated,rule,text,candidates),engine:analysis.provider,analysis };
-    } catch (error) {
-      const note = error.message.includes('HTTP') ? error.message : '模型超时、不可达或返回格式无效';
-      return { intent:fallback(),engine:'本地规则',analysis:{...analysis,routeNote:note+'，已切换到规则。'} };
-    }
+  .addNode('understand',async state=>{
+    const started=performance.now();
+    const result=await understandTurn(state);
+    return {...result,intentMs:performance.now()-started};
   })
-  .addNode('query_and_reply',({ text, session, intent, engine, lab, analysis, locale })=>({ trace:processTurn(session,text,intent,engine,lab,analysis,locale) }))
+  .addNode('query_and_reply',({ text, session, intent, engine, lab, analysis, locale, intentMs, modelMs })=>{
+    const trace = processTurn(session,text,intent,engine,lab,analysis,locale);
+    trace.timing = { intentMs, modelMs:modelMs ?? null,
+      sqlMs:trace.queries.reduce((total,query)=>total+query.durationMs,0) };
+    return {trace};
+  })
   .addEdge(START,'understand').addEdge('understand','query_and_reply').addEdge('query_and_reply',END).compile();
 
 function customerTurn(trace) {
@@ -279,6 +299,7 @@ async function readJson(req) {
 }
 
 export const server = createServer(async (req, res) => {
+  const requestStarted = performance.now();
   if (req.method === 'GET' && Object.hasOwn(pages,req.url)) {
     const [body, type] = pages[req.url];
     return send(res, 200, body, type);
@@ -334,6 +355,7 @@ export const server = createServer(async (req, res) => {
     try {
       const { trace } = await workflow.invoke({text:text.trim(), session, target:vehicleId ?? null, lab,
         locale:localeOf(locale ?? (lab ? 'zh' : defaultLocale))});
+      trace.timing.totalMs = performance.now()-requestStarted;
       if (!lab) saveTurn(id,trace);
       return send(res,200,lab ? trace : customerTurn(trace));
     } finally {

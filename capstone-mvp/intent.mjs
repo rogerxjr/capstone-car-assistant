@@ -124,12 +124,13 @@ export function offlineIntent(text, context) {
 }
 
 const prompt = `你负责理解购车聊天中的最新一句。只输出 JSON，包含 kind、patch 以及适用的 proposal、fields、question、target、gap。
-客户可以说中文或英文。question 按输入中的 locale 写，en 用英文，zh 用中文。basis 始终用中文，便于后台核对。
+客户可以说中文或英文。question、basis 和 evidence 的 label 按输入中的 locale 写，en 用英文，zh 用中文。evidence 的 text 保留客户原话。
 同时输出 basis，用一句简短中文说明判断所依据的客户原话或前文信息。evidence 为最多三个 {text,label}，text 必须逐字来自本轮原话，label 是对应条件。不要输出推理过程。
 kind: update 确定修改，preview 假设试查，query 按现有条件找车，lookup 看某款车资料，clarify 澄清指代，keep 保留条件，undo 撤回修改，accept/reject 接受或取消方案。
 patch 只包含客户本轮明示的改动。budget 是整数令吉上限。seats 的格式为 {"op":"=","count":7}，op 可以是 "="（正好）或 ">="（至少）。power 可以是 BEV（纯电）、PHEV（插电混动）、HEV（非插电混动）、汽油、柴油。body 是 SUV、MPV、轿车的数组，preference 是一个车身类型。null 表示明确清除字段。未提到的字段直接省略。
 例：最多十万，七座纯电 → {"kind":"update","patch":{"budget":100000,"seats":{"op":"=","count":7},"power":"BEV"},"basis":"客户明确给出预算、座位和动力。"}
 例：如果到十二万呢 → {"kind":"preview","patch":{"budget":120000},"basis":"客户用了‘如果’，金额只用于本次查询。"}
+Example (locale en): What if I raised my budget to RM 120,000? → {"kind":"preview","patch":{"budget":120000},"basis":"What if signals a temporary search."}
 例：先别改，我只是了解一下 → {"kind":"keep","patch":{}}
 例：预算还是十一万，其他不动 → {"kind":"update","patch":{"budget":110000}}
 例：撤回刚才动力那项 → {"kind":"undo","patch":{},"fields":["power"]}
@@ -142,7 +143,11 @@ export function configuredModel() {
   if (process.env.CAPSTONE_LOCAL_MODEL_URL) return { url:process.env.CAPSTONE_LOCAL_MODEL_URL, name:'Qwen2.5-1.5B-Instruct', local:true };
   if (process.env.OPENROUTER_API_KEY) {
     if (cloudModel !== 'openrouter/free' && !cloudModel.endsWith(':free')) throw Error('OpenRouter 只允许免付费模型。');
-    return { url:'https://openrouter.ai/api/v1/chat/completions', name:cloudModel, local:false };
+    return { url:'https://openrouter.ai/api/v1/chat/completions', name:cloudModel, apiKey:process.env.OPENROUTER_API_KEY, local:false };
+  }
+  if (process.env.GROQ_API_KEY) {
+    return { url:'https://api.groq.com/openai/v1/chat/completions', name:'qwen/qwen3.8-27b',
+      apiKey:process.env.GROQ_API_KEY, options:{ reasoning_effort:'none', max_completion_tokens:360 }, local:false };
   }
   return null;
 }
@@ -151,11 +156,11 @@ export async function modelIntent(text, context, model) {
   const { candidates, state, pending, history, locale } = context;
   const response = await fetch(model.url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(!model.local && { Authorization:'Bearer '+process.env.OPENROUTER_API_KEY }) },
+    headers: { 'Content-Type': 'application/json', ...(model.apiKey && { Authorization:'Bearer '+model.apiKey }) },
     body: JSON.stringify({
-      model:model.name, temperature:0, max_tokens:360,
+      model:model.name, temperature:0,
       messages:[{ role:'system',content:prompt }, { role:'user',content:JSON.stringify({ state, pending, history:history.slice(-2), candidates, latest:text, locale }) }],
-      response_format:{ type:'json_object' },
+      response_format:{ type:'json_object' }, ...(model.options ?? {max_tokens:360}),
     }),
     signal: AbortSignal.timeout(model.local ? 45000 : 20000),
   });

@@ -73,8 +73,10 @@ export function checkPatch(patch) {
 export function runQuery(state, target, lab = false, offset = 0) {
   if (target?.startsWith('J')) {
     const sql = 'SELECT id, name, maker, registrations, fuels FROM model_reference WHERE id = ?;';
+    const started = performance.now();
     const row = db.prepare(sql).get(target);
-    return { sql, params:[target], total:row ? 1 : 0, rows: row ? [{id:row.id,name:row.name,maker:row.maker,
+    const durationMs = performance.now()-started;
+    return { sql, params:[target], durationMs, total:row ? 1 : 0, rows: row ? [{id:row.id,name:row.name,maker:row.maker,
       registrations:row.registrations, fuels:JSON.parse(row.fuels), source:'jpj', period:references.from+' 至 '+references.through,
       url:references.url }] : [] };
   }
@@ -109,8 +111,10 @@ export function runQuery(state, target, lab = false, offset = 0) {
     }
   }
   sql += ';';
+  const started = performance.now();
   const found = db.prepare(sql).all(...params);
-  return { sql, params, offset, total:found[0]?.total ?? 0, rows:found.map(({total,...row})=>({...row,source:'simulation'})) };
+  const durationMs = performance.now()-started;
+  return { sql, params, offset, durationMs, total:found[0]?.total ?? 0, rows:found.map(({total,...row})=>({...row,source:'simulation'})) };
 }
 
 export const money = value => 'RM ' + value.toLocaleString('en-MY');

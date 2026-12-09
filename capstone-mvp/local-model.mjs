@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 export function startLocalModel() {
   const executable = fileURLToPath(new URL('./.runtime/llama/llama-server.exe',import.meta.url));
   const weights = fileURLToPath(new URL('./.runtime/qwen2.5-1.5b-instruct-q4_k_m.gguf',import.meta.url));
-  if (process.env.CAPSTONE_TEST || process.env.CAPSTONE_OFFLINE || process.env.OPENROUTER_API_KEY ||
+  if (process.env.CAPSTONE_TEST || process.env.CAPSTONE_OFFLINE || process.env.OPENROUTER_API_KEY || process.env.GROQ_API_KEY ||
       process.env.CAPSTONE_LOCAL_MODEL_URL || !existsSync(executable) || !existsSync(weights)) return null;
 
   const port = process.env.CAPSTONE_MODEL_PORT || '8781';

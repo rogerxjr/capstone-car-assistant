@@ -13,6 +13,7 @@ const brands = {
   栖野:'Qiye', 云帆:'Yunfan', 远澄:'Yuancheng', 棠泽:'Tangze', 溪行:'Xixing',
 };
 export const localeOf = value => value === 'en' ? 'en' : 'zh';
+export const localeStorageKey = 'capstone-locale';
 export const term = (locale,value) => (locale==='en'?catalogueTerms:termsZh)[value] ?? value;
 export const vehicleTitle = (locale,name) => locale==='en' ? name.replace(/^[\p{Script=Han}]+/u,brand=>brands[brand]??brand) : name;
 
